@@ -1,0 +1,49 @@
+name: Windows RDP via Tailscale
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows-rdp:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Instalar y conectar Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTH_KEY }}
+
+      - name: Configurar usuario y Escritorio Remoto (RDP)
+        shell: powershell
+        run: |
+          $User = "${{ secrets.RDP_USERNAME }}"
+          $Pass = ConvertTo-SecureString "${{ secrets.RDP_PASSWORD }}" -AsPlainText -Force
+          
+          # Crear usuario administrador local
+          New-LocalUser -Name $User -Password $Pass -FullName "RDP User" -PasswordNeverExpires -ErrorAction SilentlyContinue
+          Add-LocalGroupMember -Group "Administrators" -Member $User -ErrorAction SilentlyContinue
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member $User -ErrorAction SilentlyContinue
+          
+          # Habilitar RDP y abrir puerto 3389 en el Firewall
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          
+          # Desactivar suspensión
+          powercfg /x -standby-timeout-ac 0
+          powercfg /x -monitor-timeout-ac 0
+
+      - name: Mostrar IP de Tailscale y mantener sesión activa
+        shell: powershell
+        run: |
+          $TS_IP = tailscale ip -4
+          Write-Host "=========================================="
+          Write-Host "CONEXION LISTA PARA WINDOWS APP"
+          Write-Host "IP de Tailscale : $TS_IP"
+          Write-Host "Usuario         : ${{ secrets.RDP_USERNAME }}"
+          Write-Host "=========================================="
+          
+          # Mantener la VM encendida hasta el límite de tiempo o cancelación manual
+          while ($true) {
+            Start-Sleep -Seconds 60
+          }
